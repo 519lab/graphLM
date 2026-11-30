@@ -7,6 +7,12 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **graphlm now accepts tree-sitter 0.27 and the C# grammar 0.24.** The dependency ranges were capped at `tree-sitter<0.27` and `tree-sitter-c-sharp<0.24`, so installing graphlm next to a newer tree-sitter forced a downgrade or failed to resolve. The caps are now `<0.28` and `<0.25`, and the test matrix runs against tree-sitter 0.27.0 and tree-sitter-c-sharp 0.24.0.
+
+### Infrastructure
+- Dependency updates from Dependabot: the locked development and runtime dependencies are refreshed (lockfile only), `astral-sh/setup-uv` is 10.4.0, `anthropics/claude-code-action` is 1.0.290, and the shared `promote`, `release` and `version` workflows are v2.0.1. Every action stays pinned to a full commit SHA.
+
 ## [0.7.4] - 2026-11-22
 
 ### Docs
