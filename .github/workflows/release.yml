@@ -53,7 +53,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     permissions:
       contents: write # create the tag and the release
-    uses: ggrace519/.github/.github/workflows/release.yml@8217a8363cd8f8222471a39df2a0892e0fec2c00 # v2.0.0
+    uses: ggrace519/.github/.github/workflows/release.yml@0bf14c3984eb2782210a291928097d40a1320682 # v2.2.0
     with:
       dry-run: ${{ github.event_name == 'pull_request' }}
 
@@ -91,7 +91,7 @@ jobs:
           echo "$(git rev-parse --short HEAD) is on main."
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           prune-cache: true
