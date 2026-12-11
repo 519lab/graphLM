@@ -7,6 +7,12 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-11
+
+### Dependencies
+- Bump the minor-and-patch group with 4 updates (10d19f4)
+- Bump the minor-and-patch group with 3 updates (f55f234)
+
 ## [0.7.4] - 2026-11-22
 
 ### Docs
