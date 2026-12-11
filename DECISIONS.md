@@ -21,7 +21,7 @@ Significant, hard-to-reverse decisions for graphLM. Newest first.
 4. Shared workflows are pinned by commit SHA with the version in a comment.
 
 **Consequences.**
-- Every promotion is a release: a promotion with nothing to release fails its check, so a change meant to ship needs a changelog entry, CI-only changes included.
+- Every promotion is a release: a promotion with nothing to release fails its check, so a change meant to ship needs a changelog entry, CI-only changes included. Amended 2026-12-10: since shared workflows v2.2.0, dependency updates get their entries from `version`, except commits that only touch `.github/` or `uv.lock`. The lockfile is ignored (`dependency-ignore`) because the published package is installed without it.
 - Release tags are lightweight and unsigned (created through the API by the workflow). The signed commits and merges that lead to them are the record. `v0.7.0` was the last signed tag.
 - A failed publish after tagging is recovered with "Re-run failed jobs", never by re-tagging.
 - The release checks on the promotion PR are advisory until they are made required status checks on `main`. The `main` ruleset requires none today.

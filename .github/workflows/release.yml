@@ -53,7 +53,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     permissions:
       contents: write # create the tag and the release
-    uses: ggrace519/.github/.github/workflows/release.yml@889cf5ec5d8903d1dd790dcff185cb0b72a8a78a # v2.1.0
+    uses: ggrace519/.github/.github/workflows/release.yml@0bf14c3984eb2782210a291928097d40a1320682 # v2.2.0
     with:
       dry-run: ${{ github.event_name == 'pull_request' }}
 
