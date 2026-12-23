@@ -30,7 +30,7 @@ what "done" looks like here.
 - [ ] Branched off `develop`; one coherent change per PR
 - [ ] Tests added or updated for the change
 - [ ] CHANGELOG updated under `## [Unreleased]` (if externally observable)
-- [ ] Docs updated in lockstep (README / `CLAUDE.md` / prompt text) if a flag,
+- [ ] Docs updated in lockstep (README / `CLAUDE.md` / `docs/internals/` / prompt text) if a flag,
       output field, or default changed
 - [ ] If a data-model field changed: pass-2 prompt (`context.py`) **and**
       `render.py` updated too
