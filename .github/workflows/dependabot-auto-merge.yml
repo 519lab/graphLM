@@ -3,9 +3,12 @@ on: pull_request
 permissions:
   contents: write
   pull-requests: write
+  # Read the CI run's result before merging.
+  actions: read
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # Gate on who OPENED the pull request, not github.actor: actor is whoever
     # triggered the latest event (a push or re-run by someone else), which is
     # the pattern GitHub's own guidance warns against.
@@ -19,13 +22,31 @@ jobs:
       # (including the PyPI Trusted Publishing token), so a new action SHA gets
       # a human review. Both spellings of the ecosystem are excluded because the
       # output echoes the configured value.
-      - name: Enable auto-merge for patch and minor (not GitHub Actions)
+      #
+      # This job waits for ci.yml itself. `gh pr merge --auto` merges at once
+      # when the base branch has no required checks, which would skip CI. The
+      # repository allows merge commits and rebases, not squashes.
+      - name: Merge patch and minor updates once CI passes (not GitHub Actions)
         if: >-
           (steps.meta.outputs.update-type == 'version-update:semver-patch' ||
            steps.meta.outputs.update-type == 'version-update:semver-minor') &&
           steps.meta.outputs.package-ecosystem != 'github-actions' &&
           steps.meta.outputs.package-ecosystem != 'github_actions'
-        run: gh pr merge --auto --squash "$PR_URL"
+        run: |
+          runs="repos/$REPO/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=1"
+          result=""
+          for _ in $(seq 80); do
+            result="$(gh api "$runs" --jq '.workflow_runs[0] | select(.status == "completed") | .conclusion')"
+            [ -n "$result" ] && break
+            sleep 30
+          done
+          if [ "$result" != "success" ]; then
+            echo "::error::CI on $HEAD_SHA ended as '${result:-not finished}', so this PR was not merged."
+            exit 1
+          fi
+          gh pr merge --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

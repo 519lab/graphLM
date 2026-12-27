@@ -7,6 +7,11 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-24
+
+### Dependencies
+- Bump tree-sitter-c-sharp from 0.24.0 to 0.25.0 (27c32f7)
+
 ## [0.7.5] - 2026-12-11
 
 ### Dependencies

@@ -67,7 +67,7 @@ This project holds a few standards; a change isn't finished until it meets them:
   externally-observable effect (a flag, an output change, a fixed bug). Lead with
   what changed and why it matters.
 - **Docs in lockstep.** If your change touches something the README, `CLAUDE.md`,
-  or the pass-2 prompt describes (a flag, an output field, a default), update it
+  `docs/internals/` or the pass-2 prompt describes (a flag, an output field, a default), update it
   in the *same* PR — not "later."
 - **Data-model changes are not auto-derived.** If you add or rename a field on
   `CodebaseGraph` (`graphlm/models.py`), update the hand-written schema
