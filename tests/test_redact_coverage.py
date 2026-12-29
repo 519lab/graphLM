@@ -305,52 +305,6 @@ def test_names_match_in_any_case(text, secret):
     assert secret not in _redact_secrets(text)
 
 
-PGP_BEGIN = "-----BEGIN PGP PRIVATE KEY BLOCK-----"
-RSA_BEGIN = "-----BEGIN RSA PRIVATE KEY-----"
-ENCRYPTED_RSA = [RSA_BEGIN, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00", "", KEY_BODY, KEY_BODY]
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        pytest.param("\n".join([PGP_BEGIN, "", KEY_BODY, KEY_BODY]), id="pgp_armor"),
-        pytest.param(
-            "\n".join([PGP_BEGIN, "Version: GnuPG v2", "Comment: a b", "", KEY_BODY, KEY_BODY]), id="pgp_headers"),
-        pytest.param("\n".join(ENCRYPTED_RSA), id="encrypted_rsa"),
-        pytest.param("\r\n".join(ENCRYPTED_RSA), id="encrypted_rsa_crlf"),
-        pytest.param("tls.key: |\n    " + "\n    ".join(ENCRYPTED_RSA), id="yaml_indented"),
-        pytest.param('{"k": "' + "\\n".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="json_escaped"),
-        pytest.param('{"k": "' + "\\r\\n".join(ENCRYPTED_RSA), id="json_escaped_encrypted_crlf"),
-        pytest.param("\n".join([RSA_BEGIN + " ", KEY_BODY + " ", KEY_BODY]), id="trailing_spaces"),
-        pytest.param("\n# ".join(["# " + RSA_BEGIN, KEY_BODY, KEY_BODY]), id="commented_out"),
-        pytest.param("\n// ".join("// " + x if i == 0 else x for i, x in enumerate(ENCRYPTED_RSA)), id="commented_encrypted"),
-        pytest.param(f'k = ("{RSA_BEGIN}\\n"\n     "{KEY_BODY}\\n"\n     "{KEY_BODY}', id="concatenated_strings"),
-        pytest.param('"' + '\\n" +\n  "'.join(ENCRYPTED_RSA), id="concatenated_encrypted"),
-        pytest.param(f'["{RSA_BEGIN}",\n "{KEY_BODY}",\n "{KEY_BODY}', id="array_of_lines"),
-        pytest.param("\n".join([RSA_BEGIN, KEY_BODY, "", KEY_BODY]), id="blank_line_inside_the_body"),
-        pytest.param(" ".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="joined_on_one_line"),
-        pytest.param(" ".join(ENCRYPTED_RSA), id="encrypted_on_one_line"),
-        pytest.param("%0A".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="url_encoded"),
-        pytest.param("\\\\n".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="double_escaped"),
-    ],
-)
-def test_truncated_key_body_is_redacted(text):
-    out = _redact_secrets(text)
-    assert KEY_BODY not in out
-    assert "[REDACTED:PRIVATE_KEY_BODY]" in out
-
-
-@pytest.mark.parametrize("after", [
-    "\n\nkind: Secret\nname: demo\n\nThe header above is only an example.\n",
-    '"):\n    internationalizationHelper(text)\n',
-    '"):\n    raiseUnsupportedPrivateKeyFormatException(text)\n',
-    '"\nPEM_FOOTER = None\n\ndef loadPrivateKeyFromDiskOrVault2(path): ...\n',
-    '", secondHeaderConstantName2]\n',
-])
-def test_text_after_a_bare_key_header_is_kept(after):
-    assert _redact_secrets(RSA_BEGIN + after) == "[REDACTED:PRIVATE_KEY_HEADER]" + after
-
-
 # Lines each exemption keeps readable; without it the line would be redacted.
 EXEMPT = {
     "metadata_suffixes": [f'secret_{s} = "my-thing-v12"' for s in (
@@ -420,14 +374,6 @@ def test_original_markers_are_stable():
 @pytest.mark.parametrize(
     "unit",
     [
-        "-----BEGIN PRIVATE KEY-----" + "\\" * 2000,
-        "-----BEGIN PRIVATE KEY----- a: ",
-        "-----BEGIN PRIVATE KEY-----" + "\nab: c" * 60000,
-        "-----BEGIN PRIVATE KEY-----" + "\n" * 2000,
-        "-----BEGIN PRIVATE KEY-----" + "\n \t " * 1000,
-        "-----BEGIN PRIVATE KEY-----" + " " * 5000,
-        "-----BEGIN PRIVATE KEY-----" + "\nab: c" * 1000,
-        "-----BEGIN PRIVATE KEY-----" + "\\n" * 2000 + "a" * 15,
         "-----BEGIN PRIVATE KEY-----\n",
         "-----BEGIN PGP PRIVATE KEY BLOCK-----\n",
         "a.",

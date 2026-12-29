@@ -162,6 +162,13 @@ def _read_bytes(path: Path) -> bytes | None:
         return None
 
 
+def _cut(text: str, limit: int, *, redact: bool) -> str:
+    """The head of ``text``, redacted first: a cut can drop a key's ``END`` line."""
+    if redact and len(text) > limit:
+        text = _redact_secrets(text)
+    return text[:limit]
+
+
 def _python_skeleton_and_imports(path: Path, code: bytes) -> tuple[str, list] | None:
     """One Tree-sitter parse of ``code``: skeleton text and import carriers.
 
@@ -217,7 +224,7 @@ def scan_project(
             ``.graphlmignore`` at the project root into the exclude set.
             Pass False / ``--no-graphlmignore`` to ignore the file.
         redact_secrets: If True, redact secret-like patterns from file content
-            (after skeletonisation — docstring lines/constants can hold secrets).
+            (before any cut, and after skeletonisation: constants can hold them).
         skeleton: If True (default), replace an oversized file with its
             tree-sitter signature skeleton — imports, class/def headers,
             docstring first lines, short constants, bodies elided — i.e. the
@@ -536,7 +543,7 @@ def scan_project(
             if not complete:
                 # Past the read bound: keep the head. A skeleton of a prefix
                 # would present a partial API as the whole one.
-                content = content[:max_file_chars]
+                content = _cut(content, max_file_chars, redact=redact_secrets)
                 truncated = True
             elif len(content) > max_file_chars:
                 # Prefer the signature skeleton (every symbol) over the head of
@@ -563,9 +570,7 @@ def scan_project(
                         skel = skeleton_for(fpath, encoded)
                 elif skeleton:
                     skel = skeleton_for(fpath, encoded)
-                content = skel if skel is not None else content
-                if len(content) > max_file_chars:
-                    content = content[:max_file_chars]
+                content = _cut(content if skel is None else skel, max_file_chars, redact=redact_secrets)
                 truncated = True
 
             # Redact secret-like patterns — deliberately AFTER skeletonisation,

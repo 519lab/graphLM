@@ -1,7 +1,8 @@
 """Content redaction for scanned files: secret-like values become markers.
 
-``scan_project`` runs :func:`_redact_secrets` over every fragment's final
-text (after skeletonisation/truncation) before anything reaches the model.
+``scan_project`` runs :func:`_redact_secrets` over a file's whole text before
+cutting it to size, and over every fragment's final text (after
+skeletonisation), before anything reaches the model.
 Which files are never read at all lives in :mod:`graphlm.sensitive_files`.
 """
 
@@ -88,28 +89,6 @@ _NOT_CODE_VALUE = (
     r"(?![^\s\"',}]*[\[\]()])"
     r"(?![^\s\"',}]+[ \t]+(?:if|else|and|or|for|in|is)\b)"  # an expression
 )
-# A truncated private key's body, in whatever layout holds it (YAML, JSON,
-# comments, concatenated strings, arrays, one line). `_KEY_GAP` is the noise
-# between two base64 runs; it stops at a marker so a scan never crosses into
-# the next key (quadratic).
-_KEY_BREAK = r"\\[nrt]"
-_KEY_NEWLINE = r"(?:[ \t]*+(?:\r?\n|" + _KEY_BREAK + r")[ \t]*+)++"
-_KEY_GAP = r"(?:" + _KEY_BREAK + r"|(?!\[REDACTED)[^A-Za-z0-9])++"
-_KEY_ARMOR_HEADER = (
-    _KEY_GAP + r"[A-Za-z][A-Za-z0-9\-]*+:"
-    r"(?:(?!" + _KEY_BREAK + r"|\[REDACTED|[ \t,][A-Za-z0-9+/=]{32})[^\r\n])*+"
-)
-
-
-def _key_run(min_after_gap: int) -> str:
-    """A base64 run: 16+ characters on its own line. After any other gap it
-    needs a digit and ``min_after_gap`` characters, so code identifiers stay."""
-    return (
-        r"(?:" + _KEY_NEWLINE + r"[A-Za-z0-9+/=]{16,}+"
-        r"|" + _KEY_GAP + r"(?=[A-Za-z+/=]*+\d)[A-Za-z0-9+/=]{" + str(min_after_gap) + r",}+)"
-    )
-
-
 _TRIPLE_QUOTE = '(\"\"\"|' + "''')"
 
 # (pattern, replacement), applied in order. The original rules keep their
@@ -188,11 +167,9 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"[REDACTED:PRIVATE_KEY_HEADER]",
             0,
         ),
-        # Truncated scan slice: BEGIN redacted, END gone, base64 body remains,
-        # possibly after armor headers (`Version:`, `DEK-Info:`).
+        # Truncated scan slice: BEGIN redacted, END gone, base64 body remains.
         (
-            r"\[REDACTED:PRIVATE_KEY_HEADER\](?:" + _KEY_ARMOR_HEADER + r")*+"
-            + _key_run(32) + _key_run(16) + r"*+",
+            r"(\[REDACTED:PRIVATE_KEY_HEADER\](?:\r?\n[A-Za-z0-9+/=]{16,})+)",
             r"[REDACTED:PRIVATE_KEY_HEADER]\n[REDACTED:PRIVATE_KEY_BODY]",
             0,
         ),

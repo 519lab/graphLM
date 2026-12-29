@@ -270,7 +270,8 @@ def _legacy_scan_project(
                 skel = skeleton_for(fpath, content.encode("utf-8")) if skeleton else None
                 content = skel if skel is not None else content
                 if len(content) > max_file_chars:
-                    content = content[:max_file_chars]
+                    # Not legacy: redaction now runs before the cut.
+                    content = (_redact_secrets(content) if redact_secrets else content)[:max_file_chars]
             if redact_secrets:
                 content = _redact_secrets(content)
             rel = str(fpath.relative_to(project_dir))
