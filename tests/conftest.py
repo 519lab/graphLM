@@ -2,11 +2,29 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_config(tmp_path_factory):
+    """No test sees the developer's graphlm config file or exported settings.
+
+    With the ``typesafe`` extra installed, a real key would send test data to a
+    live API. ``patch.dict`` rather than ``monkeypatch``: ``load_dotenv`` writes
+    straight into ``os.environ``, and only a full restore undoes that.
+    """
+    with patch.dict(os.environ):
+        for name in list(os.environ):
+            if name.upper().startswith(("GRAPHLM_", "TYPESAFE_")):
+                del os.environ[name]
+        os.environ["XDG_CONFIG_HOME"] = str(tmp_path_factory.getbasetemp() / "no-user-config")
+        yield
 
 
 @pytest.fixture(scope="session")

@@ -287,7 +287,7 @@ def score_importance(
     for mod in modules:
         p = _norm(mod.path)
         summ = summaries_by_path.get(p) if summaries_by_path else None
-        items.append((p, mod.description, degree.get(p, 0), summ))
+        items.append((p, mod.description, degree_for_module(p, degree), summ))
 
     try:
         return _run_scores(items, api_key=api_key, client=client, timeout=timeout)
