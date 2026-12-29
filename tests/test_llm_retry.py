@@ -101,10 +101,25 @@ class TestRetry:
         assert self._call().directory_tree == "root/"
         assert sleeps == [2.0]
 
-    @pytest.mark.parametrize("base_url", ["localhost:8000/v1", "http://test.local:port/v1"])
+    @pytest.mark.parametrize("base_url", [
+        "localhost:8000/v1", "test.local/v1", "http:///v1", "http://test.local:port/v1", "http://test.local:99999/v1",
+        "http://a..b/v1", f"http://{'a' * 70}.test/v1", "http://[::1/v1",
+    ])
     def test_bad_base_url_fails_at_once_and_names_the_setting(self, sleeps, base_url):
         with pytest.raises(GraphLLErrorTransport, match="GRAPHLM_BASE_URL"):
             self._call(base_url)
+        assert sleeps == []
+
+    @pytest.mark.parametrize("base_url", [
+        "http://[::1]:8000/v1", "https://b\N{LATIN SMALL LETTER U WITH DIAERESIS}cher.test/v1", "http://test.local./v1"])
+    def test_unusual_but_valid_base_url_is_accepted(self, httpx_mock, base_url):
+        httpx_mock.add_response(json=SUCCESS)
+        assert self._call(base_url).directory_tree == "root/"
+
+    def test_bad_proxy_url_is_named(self, monkeypatch, sleeps):
+        monkeypatch.setenv("ALL_PROXY", "http://proxy.test:port")
+        with pytest.raises(GraphLLErrorTransport, match="ALL_PROXY"):
+            self._call()
         assert sleeps == []
 
     def test_malformed_request_error_does_not_leak_the_api_key(self, httpx_mock, sleeps):

@@ -554,8 +554,8 @@ def scan_project(
                 if skeleton and source != content:
                     # Holds a key: render without it, but keep the real line count.
                     skel = skeleton_for(fpath, source.encode("utf-8"))
-                    shown = f"; {source.count('\n') + 1} source"
-                    skel = skel and skel.replace(shown, f"; {line_count} source", 1)
+                    shown = source.count("\n") + 1
+                    skel = skel and skel.replace(f"; {shown} source", f"; {line_count} source", 1)
                 elif skeleton and fpath.suffix.lower() == ".py":
                     raw = _read_bytes(fpath)
                     if raw == encoded:
