@@ -5,7 +5,7 @@ import traceback
 import httpx
 import pytest
 
-from graphlm.llm import CodebaseGraph, GraphLLErrorTransport, call_llm
+from graphlm.llm import CodebaseGraph, GraphLLErrorResponse, GraphLLErrorTransport, call_llm
 
 SUCCESS = {"choices": [{"message": {"content": '{"directory_tree": "root/"}'}}]}
 
@@ -72,6 +72,28 @@ class TestRetry:
         assert exc_info.value.__cause__ is error
         assert len(httpx_mock.get_requests()) == 3
         assert sleeps == [2.0, 4.0]  # no wait after the last attempt
+
+    @pytest.mark.parametrize(
+        "exc", [httpx.ConnectTimeout, httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout]
+    )
+    def test_timeout_is_reported_as_a_timeout(self, httpx_mock, sleeps, exc):
+        httpx_mock.add_exception(exc("boom"), is_reusable=True)
+        with pytest.raises(GraphLLErrorTransport, match="timed out after 3 attempts"):
+            self._call()
+
+    def test_a_silent_server_times_out_after_300_seconds_by_default(self, httpx_mock):
+        httpx_mock.add_response(json=SUCCESS)
+        self._call()
+        timeout = httpx_mock.get_requests()[0].extensions["timeout"]
+        assert timeout == {"connect": 300.0, "read": 300.0, "write": 300.0, "pool": 300.0}
+
+    @pytest.mark.parametrize("status", [401, 403, 422, 429, 500, 503, 524])
+    def test_http_error_status_is_not_retried(self, httpx_mock, sleeps, status):
+        httpx_mock.add_response(status_code=status, json=SUCCESS)
+        with pytest.raises(GraphLLErrorResponse, match=f"HTTP {status}"):
+            self._call()
+        assert len(httpx_mock.get_requests()) == 1
+        assert sleeps == []
 
     def test_partial_stream_is_discarded_on_retry(self, httpx_mock, sleeps):
         httpx_mock.add_response(stream=_DropsMidStream())
