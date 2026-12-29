@@ -139,6 +139,180 @@ SAFE = [
 ]
 
 
+# --------------------------------------------------------------------------- #
+# Every member of every alternation in the rules. The lists are literal, not
+# read from redact.py: dropping a member there must fail here.
+# --------------------------------------------------------------------------- #
+V = "Zx9kQ2mP7vL4"  # a digit and letters, as the quoted-literal rule requires
+LETTERS = "QwErTyUiOpAsDfGhJkLzXcVbNmQwErTyUiOp"  # 36 long, no digit
+SLASHED = "Pw0rd/Value"  # only the named-scheme rule accepts a "/" in the password
+KEY_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"
+PEM_KINDS = ["", "ENCRYPTED ", "RSA ", "EC ", "DSA ", "OPENSSH "]
+KEY_LABELS = [f"{kind}PRIVATE KEY" for kind in PEM_KINDS] + ["PGP PRIVATE KEY BLOCK"]
+
+# family -> (marker, secret, one text per member)
+MEMBERS = {
+    "github_prefixes": (
+        "[REDACTED:GITHUB_TOKEN]", LETTERS,
+        [f"see {p}_{LETTERS}" for p in ("ghp", "gho", "ghu", "ghs", "ghr", "github_pat")],
+    ),
+    "vendor_prefixes": (
+        "[REDACTED:TOKEN]", LETTERS[:20],
+        [f"see {p}{LETTERS}" for p in ("sk_" "live_", "sk_" "test_", "rk_" "live_", "rk_" "test_")]
+        + [f"see {p}{LETTERS}" for p in ("sk" "-", "sk" "-proj-", "sk" "-ant-api03-")]
+        + [f"see xox{c}-{LETTERS}" for c in "abposr"]
+        + ["see AI" f"za{LETTERS[:35]}", "see gl" f"pat-{LETTERS}", "see np" f"m_{LETTERS}"]
+        + ["see pypi" f"-AgE{LETTERS}{LETTERS}", "see S" f"G.{LETTERS[:22]}.{LETTERS}{LETTERS[:7]}"]
+        + ["see ey" f"J{LETTERS}.ey" f"J{LETTERS}.{LETTERS}"],
+    ),
+    "aws_secret_names": (
+        "[REDACTED:AWS_SECRET_KEY]", LETTERS,
+        [f"{n} {LETTERS}/+12" for n in ("aws_secret_access_key", "AWS_SECRET_KEY", "aws_secret key")]
+        + [f"aws_secret_access_key{sep}{LETTERS}/+12" for sep in ("=", ": ", " = ")],
+    ),
+    "webhook_hosts": (
+        "[REDACTED:WEBHOOK]", V,
+        [f"https://{h}/1234/{V}" for h in (
+            "hooks.slack.com/services", "discord.com/api/webhooks", "discordapp.com/api/webhooks")],
+    ),
+    "key_blocks": (
+        "[REDACTED:PRIVATE_KEY]", KEY_BODY,
+        [f"-----BEGIN {k}-----\n{KEY_BODY}\n-----END {k}-----" for k in KEY_LABELS],
+    ),
+    "key_blocks_missing_end": (
+        "[REDACTED:PRIVATE_KEY_HEADER]\n[REDACTED:PRIVATE_KEY_BODY]", KEY_BODY,
+        [f"-----BEGIN {k}-----\n{KEY_BODY}\n{KEY_BODY}" for k in KEY_LABELS],
+    ),
+    "key_blocks_missing_begin": (
+        "[REDACTED:PRIVATE_KEY_HEADER]", "-----END",
+        [f"-----END {k}-----" for k in KEY_LABELS],
+    ),
+    "connection_schemes": (
+        "[REDACTED:CONN_STRING_PASSWORD]", SLASHED,
+        [f"{s}://app:{SLASHED}@db/app" for s in (
+            "mysql", "postgres", "postgresql", "mongodb", "mongodb+srv", "redis", "rediss", "amqp", "amqps")],
+    ),
+    # A suffix keeps the plain password/passwd/pwd rule out of the way.
+    "password_names": (
+        "[REDACTED:PASSWORD]", "correct horse",
+        [f'{n} = "correct horse"' for n in (
+            "password_prod", "passwd_prod", "passphrase_prod", "db_pass", "pwd_prod", "db_pw")],
+    ),
+    "plain_password_names": (
+        "[REDACTED:PASSWORD]", "correcthorse",
+        [f"{n}: correcthorse" for n in ("password", "passwd", "pwd")]
+        + [f'{n}=\\"correcthorse\\"' for n in ("password", "passwd", "pwd")]
+        + ["passwd=\\'correcthorse\\'"],
+    ),
+    # Only the plain rule lets a quoted value span lines.
+    "multiline_quoted_passwords": (
+        "[REDACTED:PASSWORD]", "horse",
+        [f"{n} = {q}correct\nhorse{q}" for n in ("password", "passwd", "pwd") for q in "\"'"],
+    ),
+    "secret_names": (
+        "[REDACTED:SECRET]", V,
+        [f'{n} = "{V}"' for n in (
+            "secret", "app_token", "credential", "api_key", "api-key", "apikey", "access_key", "access-key",
+            "accesskey", "private_key", "private-key", "privatekey", "client_secret", "creds", "db_cred")],
+    ),
+    "long_value_names": (
+        "[REDACTED:SECRET]", LETTERS,
+        [f"{n} = {LETTERS}" for n in (
+            "x_secret_x", "x_token_x", "x_key_x", "x_password_x", "x_credential_x", "x_auth_x")],
+    ),
+    "assignment_operators": (
+        "[REDACTED:SECRET]", V,
+        [f'"token"{op}"{V}"' for op in (" = ", " := ", ": ", " => ")],
+    ),
+    "string_prefixes": (
+        "[REDACTED:SECRET]", V,
+        [f'token = {p}"{V}"' for p in ("b", "B", "r", "R", "f", "F", "u", "U", "rb")],
+    ),
+    # The `null` start makes the plain password rule skip `_password`.
+    "npm_auth_names": (
+        "[REDACTED:SECRET]", V,
+        [f"//npm.example.test/:{n}{V}" for n in ("_authToken=", "_auth=", "_password=null")],
+    ),
+    "netrc_and_curl_forms": (
+        "[REDACTED:PASSWORD]", V,
+        [f"machine x login u password {V}", f"machine x password {V}",
+         f"curl -u admin:{V} http://x", f"curl --user admin:{V} http://x"],
+    ),
+    "yaml_block_indicators": (
+        "[REDACTED:SECRET]", "correct horse",
+        [f"db_password: {i}\n  correct horse\n" for i in ("|", ">", "|-", ">+", "|2", "!!str |")],
+    ),
+}
+
+
+@pytest.mark.parametrize("family", MEMBERS)
+def test_every_member_is_redacted_with_its_marker(family):
+    marker, secret, texts = MEMBERS[family]
+    out = {text: _redact_secrets(text) for text in texts}
+    assert {t: o for t, o in out.items() if secret in o or marker not in o} == {}
+
+
+PGP_BEGIN = "-----BEGIN PGP PRIVATE KEY BLOCK-----"
+RSA_BEGIN = "-----BEGIN RSA PRIVATE KEY-----"
+ENCRYPTED_RSA = [RSA_BEGIN, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00", "", KEY_BODY, KEY_BODY]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("\n".join([PGP_BEGIN, "", KEY_BODY, KEY_BODY]), id="pgp_armor"),
+        pytest.param(
+            "\n".join([PGP_BEGIN, "Version: GnuPG v2", "Comment: a b", "", KEY_BODY, KEY_BODY]), id="pgp_headers"),
+        pytest.param("\n".join(ENCRYPTED_RSA), id="encrypted_rsa"),
+        pytest.param("\r\n".join(ENCRYPTED_RSA), id="encrypted_rsa_crlf"),
+        pytest.param("tls.key: |\n    " + "\n    ".join(ENCRYPTED_RSA), id="yaml_indented"),
+        pytest.param('{"k": "' + "\\n".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="json_escaped"),
+        pytest.param('{"k": "' + "\\r\\n".join(ENCRYPTED_RSA), id="json_escaped_encrypted_crlf"),
+        pytest.param("\n".join([RSA_BEGIN + " ", KEY_BODY + " ", KEY_BODY]), id="trailing_spaces"),
+    ],
+)
+def test_truncated_key_body_is_redacted(text):
+    out = _redact_secrets(text)
+    assert KEY_BODY not in out
+    assert "[REDACTED:PRIVATE_KEY_BODY]" in out
+
+
+def test_text_after_a_bare_key_header_is_kept():
+    after = "\n\nkind: Secret\nname: demo\n\nThe header above is only an example.\n"
+    assert _redact_secrets(RSA_BEGIN + after) == "[REDACTED:PRIVATE_KEY_HEADER]" + after
+
+
+# Lines each exemption keeps readable; without it the line would be redacted.
+EXEMPT = {
+    "metadata_suffixes": [f'secret_{s} = "my-thing-v12"' for s in (
+        "name", "names", "arn", "path", "file", "dir", "url", "uri", "id", "ids", "backend", "class", "type",
+        "length", "len", "min", "max", "ttl", "header", "field", "label", "env", "prefix", "suffix", "expiry",
+        "expires", "expire", "timeout", "count", "size", "format", "version", "var", "mode", "hint")],
+    "metadata_separators": [f'secret{sep}name = "my-thing-v12"' for sep in "_.-"],
+    "camel_case_metadata": [f'secret{s} = "my-thing-v12"' for s in (
+        "Name", "Path", "Url", "Uri", "Id", "Arn", "File", "Type", "Length")],
+    "references": [f'password_prod = "{ref}"' for ref in (
+        "vault://kv/db", "${VAULT_PW}", "{{ vault_pw }}", "%(vault_pw)s", "/run/pw", "./pw", "../pw", "~/pw",
+        "arn:aws:x", "C:\\pw", "app.auth.Hasher")],
+    "literal_values": [f"password = {v}" for v in ("none", "null", "false", "true")],
+    "code_starts": [f"password {v}" for v in (
+        "== other", ":: Text", "= !flag", ": |", ": >", "= &buf", "= *ptr", "= {a: 1}", "= \\", "= $other",
+        ": <from-vault>")],
+    "code_keywords": [f"password = {v}" for v in (
+        "lambda: 1", "await get()", "new Foo()", "not x", "yield", "function (x)", "async () => x")],
+    "type_annotations": [f"password: {v}" for v in (
+        "str", "bytes", "int", "float", "bool", "Any", "Optional", "SecretStr", "SecretBytes")],
+    "expressions": [f"password = x {op} y" for op in ("if", "else", "and", "or", "for", "in", "is")],
+    "pass_through_names": ['pass_through = "abc12345def"', 'pass-thru = "abc12345def"', 'passthru = "abc12345def"'],
+}
+
+
+@pytest.mark.parametrize("family", EXEMPT)
+def test_every_exempt_form_is_untouched(family):
+    out = {line: _redact_secrets(line) for line in EXEMPT[family]}
+    assert {line: o for line, o in out.items() if o != line} == {}
+
+
 @pytest.mark.parametrize(
     "text,expected",
     [
@@ -175,6 +349,11 @@ def test_original_markers_are_stable():
 @pytest.mark.parametrize(
     "unit",
     [
+        "-----BEGIN PRIVATE KEY-----" + "\n" * 2000,
+        "-----BEGIN PRIVATE KEY-----" + "\n \t " * 1000,
+        "-----BEGIN PRIVATE KEY-----" + " " * 5000,
+        "-----BEGIN PRIVATE KEY-----" + "\nab: c" * 1000,
+        "-----BEGIN PRIVATE KEY-----" + "\\n" * 2000 + "a" * 15,
         "-----BEGIN PRIVATE KEY-----\n",
         "-----BEGIN PGP PRIVATE KEY BLOCK-----\n",
         "a.",
@@ -217,6 +396,36 @@ NEVER_READ = [
     ".kube/config.bak", ".kube/config.yaml", ".docker/config.json.bak",
     "server.key.txt", "id_rsa_backup", "id_ed25519_old", "netrc.txt", "pgpass",
 ]
+# One name per list member.
+NEVER_READ_MEMBERS = {
+    "extensions": [f"deploy{e}" for e in (
+        ".pem", ".key", ".crt", ".cert", ".p12", ".pfx", ".jks", ".keystore", ".cer", ".ppk", ".gpg", ".pgp",
+        ".kdbx", ".tfvars", ".tfstate", ".env")],
+    "dotless_env_names": ["env.local", "env.production", "env.staging", "env.secret"],
+    "name_globs": [
+        "app-secret.yaml", "credentials.json", "private.yaml", "passwords.txt", "token.json", "api-key.json",
+        "auth_key.json"],
+    "ssh_keys": ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk"],
+    "renamed_ssh_keys": ["id_rsa_old", "id_dsa_old", "id_ecdsa_old", "id_ed25519_old"],
+    "credential_files": [
+        ".netrc", "_netrc", ".pgpass", ".htpasswd", ".npmrc", ".yarnrc", ".yarnrc.yml", ".pypirc",
+        ".git-credentials", "wp-config.php", ".flaskenv"],
+    "dotless_credential_files": ["netrc", "pgpass", "htpasswd", "pypirc", "git-credentials"],
+    "credential_paths": [".kube/config", ".docker/config.json", "gh/hosts.yml"],
+    "histories": [".bash_history", ".history", ".histfile", ".zhistory"],
+    "backup_forms": [
+        ".npmrc.bak", ".npmrc-orig", ".npmrc~", "#.npmrc#", "app.jks.bak", "app.jks.old", "app.jks~",
+        "app.jks-orig", "#app.jks#", "app.env~", "#id_ecdsa_sk#", "#id_ed25519_sk#"],
+}
+STILL_READ_MEMBERS = {
+    "source_files_named_like_secrets": [f"token{e}" for e in (
+        ".py", ".js", ".ts", ".jsx", ".tsx", ".rb", ".go", ".rs", ".java", ".cs", ".cpp", ".c", ".h", ".hpp",
+        ".cc", ".cxx", ".hh", ".hxx", ".php")],
+    "templates": [
+        f"{base}.{s}" for base in (".env", "app.env", "prod.tfvars")
+        for s in ("example", "sample", "template", "dist")],
+    "docs_about_credential_files": ["netrc.md", "netrc.rst", "netrc.adoc"],
+}
 STILL_READ = [
     "Lib/netrc.py", "id_rsa.pub", "id_rsa_backup.pub", "config.json", "kube/config.yaml",
     "docker/config.json", "history.py", "README.md", ".env.example", "foo.env.example",
@@ -229,6 +438,16 @@ STILL_READ = [
 @pytest.mark.parametrize("name", NEVER_READ)
 def test_secret_bearing_file_is_never_read(name):
     assert _is_sensitive_file(Path(name))
+
+
+@pytest.mark.parametrize("family", NEVER_READ_MEMBERS)
+def test_every_never_read_member_is_skipped(family):
+    assert [n for n in NEVER_READ_MEMBERS[family] if not _is_sensitive_file(Path(n))] == []
+
+
+@pytest.mark.parametrize("family", STILL_READ_MEMBERS)
+def test_every_exempt_file_is_still_read(family):
+    assert [n for n in STILL_READ_MEMBERS[family] if _is_sensitive_file(Path(n))] == []
 
 
 @pytest.mark.parametrize("name", STILL_READ)

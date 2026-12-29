@@ -88,6 +88,9 @@ _NOT_CODE_VALUE = (
     r"(?![^\s\"',}]*[\[\]()])"
     r"(?![^\s\"',}]+[ \t]+(?:if|else|and|or|for|in|is)\b)"  # an expression
 )
+# A line break inside a key: real (with any indentation, as in YAML), or the
+# escaped `\n` of a JSON / source string.
+_KEY_NEWLINE = r"(?:[ \t]*+\r?\n[ \t]*+|(?:\\r)?\\n)"
 _TRIPLE_QUOTE = '(\"\"\"|' + "''')"
 
 # (pattern, replacement), applied in order. The original rules keep their
@@ -166,9 +169,13 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"[REDACTED:PRIVATE_KEY_HEADER]",
             0,
         ),
-        # Truncated scan slice: BEGIN redacted, END gone, base64 body remains.
+        # Truncated scan slice: BEGIN redacted, END gone, base64 body remains,
+        # possibly after armor headers (`Version:`, `DEK-Info:`) and blank lines.
         (
-            r"(\[REDACTED:PRIVATE_KEY_HEADER\](?:\r?\n[A-Za-z0-9+/=]{16,})+)",
+            r"\[REDACTED:PRIVATE_KEY_HEADER\][ \t]*+"
+            r"(?:" + _KEY_NEWLINE + r"[A-Za-z][A-Za-z0-9\-]*+:(?:(?!\\r?\\?n)[^\r\n])*+)*+"
+            r"(?:" + _KEY_NEWLINE + r"(?=" + _KEY_NEWLINE + r"))*+"
+            r"(?:" + _KEY_NEWLINE + r"[A-Za-z0-9+/=]{16,}+[ \t]*+)++",
             r"[REDACTED:PRIVATE_KEY_HEADER]\n[REDACTED:PRIVATE_KEY_BODY]",
             0,
         ),
