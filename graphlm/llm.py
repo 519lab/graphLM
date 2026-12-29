@@ -485,31 +485,18 @@ def call_llm(
 
                 return parse_reply(content, response_format)
 
-        except (
-            httpx.ConnectError,
-            httpx.ConnectTimeout,
-            # Mid-stream transport failures (a dropped connection after partial
-            # deltas). Retriable — the whole generation re-runs and any partial
-            # content is discarded; a partial stream is never parsed (#18).
-            httpx.ReadError,
-            httpx.RemoteProtocolError,
-            OSError,
-        ) as e:
-            last_error = e
-            if attempt < _MAX_RETRIES:
-                delay = _RETRY_DELAY * (2**attempt)
-                logger.warning(
-                    "LLM connection failed (attempt %d/%d), retrying in %.1fs: %s",
-                    attempt + 1,
-                    _MAX_RETRIES + 1,
-                    delay,
-                    e,
-                )
-                time.sleep(delay)
-            else:
-                raise GraphLLErrorTransport(
-                    f"LLM connection failed after {_MAX_RETRIES + 1} attempts: {e}"
-                ) from e
+        except (httpx.UnsupportedProtocol, httpx.InvalidURL) as e:
+            # Deterministic misconfiguration: a retry cannot help.
+            raise GraphLLErrorTransport(
+                f"Invalid LLM base URL: {str(e).rstrip('.')}. Check GRAPHLM_BASE_URL (or -b)."
+            ) from e
+        except httpx.LocalProtocolError:
+            # httpx's text quotes the Authorization header, so neither the
+            # message nor the traceback may carry it.
+            raise GraphLLErrorTransport(
+                "The LLM request is not valid HTTP and was not sent. Check the "
+                "API key for stray characters such as a trailing newline."
+            ) from None
         except httpx.TimeoutException as e:
             last_error = e
             if attempt < _MAX_RETRIES:
@@ -524,6 +511,25 @@ def call_llm(
             else:
                 raise GraphLLErrorTransport(
                     f"LLM request timed out after {_MAX_RETRIES + 1} attempts"
+                ) from e
+        # Every other httpx failure, including a connection dropped mid-stream.
+        # Retriable: the whole generation re-runs and any partial content is
+        # discarded; a partial stream is never parsed (#18).
+        except (httpx.RequestError, OSError) as e:
+            last_error = e
+            if attempt < _MAX_RETRIES:
+                delay = _RETRY_DELAY * (2**attempt)
+                logger.warning(
+                    "LLM connection failed (attempt %d/%d), retrying in %.1fs: %s",
+                    attempt + 1,
+                    _MAX_RETRIES + 1,
+                    delay,
+                    e,
+                )
+                time.sleep(delay)
+            else:
+                raise GraphLLErrorTransport(
+                    f"LLM connection failed after {_MAX_RETRIES + 1} attempts: {e}"
                 ) from e
         except GraphLLError:
             # These are not retriable — propagate immediately
