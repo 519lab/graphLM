@@ -426,7 +426,7 @@ NEVER_READ_MEMBERS = {
     "dotless_env_names": ["env.local", "env.production", "env.staging", "env.secret"],
     "name_globs": [
         "app-secret.yaml", "credentials.json", "private.yaml", "passwords.txt", "token.json", "api-key.json",
-        "auth_key.json"],
+        "auth_key.json", "secrets.yml", "api_key.txt"],
     "ssh_keys": ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecdsa_sk", "id_ed25519_sk"],
     "renamed_ssh_keys": ["id_rsa_old", "id_dsa_old", "id_ecdsa_old", "id_ed25519_old"],
     "credential_files": [
@@ -455,7 +455,7 @@ STILL_READ = [
     "Lib/netrc.py", "id_rsa.pub", "id_rsa_backup.pub", "config.json", "kube/config.yaml",
     "docker/config.json", "history.py", "README.md", ".env.example", "foo.env.example",
     "server.py", "my.key.py", "notes.txt",
-    "README.asc", "docs/guide.asc", "SHA256SUMS.asc", "server.key.pub",
+    "README.asc", "docs/guide.asc", "SHA256SUMS.asc", "server.key.pub", ".gitignore",
     "example.tfvars.example", "docs/netrc.md", "src/docker/config.json",
 ]
 

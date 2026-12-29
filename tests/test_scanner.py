@@ -458,36 +458,6 @@ class TestTreeBounds:
 
 
 class TestIsSensitiveFile:
-    def test_pem_files_are_sensitive(self):
-        assert _is_sensitive_file(Path("cert.pem")) is True
-
-    def test_key_files_are_sensitive(self):
-        assert _is_sensitive_file(Path("server.key")) is True
-
-    def test_crt_files_are_sensitive(self):
-        assert _is_sensitive_file(Path("ca.crt")) is True
-
-    def test_env_production_is_sensitive(self):
-        assert _is_sensitive_file(Path("env.production")) is True
-
-    def test_secrets_filename_is_sensitive(self):
-        assert _is_sensitive_file(Path("secrets.yml")) is True
-
-    def test_credentials_filename_is_sensitive(self):
-        assert _is_sensitive_file(Path("credentials.json")) is True
-
-    def test_private_key_filename_is_sensitive(self):
-        assert _is_sensitive_file(Path("private_key.pem")) is True
-
-    def test_api_key_filename_is_sensitive(self):
-        assert _is_sensitive_file(Path("api_key.txt")) is True
-
-    def test_normal_py_file_is_not_sensitive(self):
-        assert _is_sensitive_file(Path("main.py")) is False
-
-    def test_env_example_is_not_sensitive(self):
-        assert _is_sensitive_file(Path(".env.example")) is False
-
     def test_arbitrary_env_variant_is_sensitive(self):
         # The old fixed allowlist missed unlisted variants like .env.qa / .env.test.
         # `.env.`-prefix also missed vim `.env~` and `.env-local`.
@@ -576,9 +546,6 @@ class TestIsSensitiveFile:
             assert "HASHHASHHASH" not in f.content
             assert "YAMLLEAK" not in f.content
             assert "configenvsecret" not in f.content
-
-    def test_gitignore_is_not_sensitive(self):
-        assert _is_sensitive_file(Path(".gitignore")) is False
 
     def test_openssh_private_key_filenames_are_sensitive(self):
         for name in (
