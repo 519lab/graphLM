@@ -54,6 +54,17 @@ def _scan_with_timeout(proj: Path, seconds: float = 20.0, **kwargs):
 # Special files (FIFO, socket) are never opened
 # --------------------------------------------------------------------------- #
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_ignore_file_linked_from_a_sibling_with_the_same_prefix_is_not_read(tmp_path):
+    # "app-old" starts with "app", but it is not inside it.
+    app, sibling = tmp_path / "app", tmp_path / "app-old"
+    app.mkdir()
+    sibling.mkdir()
+    (sibling / "ignore").write_text("main.py\n")
+    (app / "main.py").write_text("x = 1\n")
+    (app / ".graphlmignore").symlink_to(sibling / "ignore")
+    assert [f.rel_path for f in scan_project(app).file_fragments] == ["main.py"]
+
+
 def test_fifo_is_skipped_not_opened(tmp_path):
     proj = _project(tmp_path)
     os.mkfifo(proj / "notes.txt")

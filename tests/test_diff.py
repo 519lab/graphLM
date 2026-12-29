@@ -307,6 +307,28 @@ def test_data_flow_and_entry_points_and_summaries():
     assert diff.dimensions["file_summaries"].removed == ["`a.py`"]
 
 
+def test_modules_keyed_by_path_not_name():
+    old, new = _graph(modules=["a/util"]), _graph(modules=["a/util", "b/util"])
+    for module in (*old.modules, *new.modules):
+        module.name = "util"
+    d = compute_diff(old, new, BaselineState.NORMAL).dimensions["modules"]
+    assert (d.added, d.removed) == (["`b/util`"], [])
+
+
+def test_second_entry_point_in_the_same_file_is_added():
+    old = _graph(entry_points=[("cli.py", "run")])
+    new = _graph(entry_points=[("cli.py", "run"), ("cli.py", "serve")])
+    d = compute_diff(old, new, BaselineState.NORMAL).dimensions["entry_points"]
+    assert (d.added, d.removed) == (["`cli.py` :: `serve`"], [])
+
+
+def test_det_edges_keyed_by_kind_too():
+    old = _graph(deterministic_edges=[("a.py", "b.py", "import")])
+    new = _graph(deterministic_edges=[("a.py", "b.py", "from")])
+    d = compute_diff(old, new, BaselineState.NORMAL).dimensions["deterministic_edges"]
+    assert (d.added, d.removed) == (["`a.py` -> `b.py` (from)"], ["`a.py` -> `b.py` (import)"])
+
+
 def test_no_changes_when_structurally_identical():
     """Prose-only differences are invisible (added/removed-only, ADR-002 dec. 2)."""
     old = _graph(modules=["a.py"])

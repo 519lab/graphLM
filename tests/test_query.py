@@ -321,6 +321,15 @@ class TestQueries:
         assert d["count"] == 3 and not d["truncated"]
         assert query.dependents(index, "app/util.py", limit=-5)["count"] == 0
 
+    def test_no_limit_exceeds_the_ceiling(self, index, monkeypatch):
+        scores = {"app/cli.py": 0.9, "app/core.py": 0.8, "app/util.py": 0.7}
+        monkeypatch.setattr("graphlm.evidence.score_relevance", lambda *a, **k: scores)
+        monkeypatch.setattr(query, "MAX_LIMIT", 2)
+        assert len(query.find(index, "app", limit=50)["hits"]) == 2
+        d = query.dependents(index, "app/util.py", transitive=True, limit=50)
+        assert d["count"] == 2 and d["truncated"]
+        assert len(query.semantic_find(index, "q", api_key="k", limit=50)["hits"]) == 2
+
     def test_cycles_tiebreak_is_deterministic(self):
         cyc = [
             Cycle(nodes=["z.py", "y.py"], edges=[], length=2, risk_score=1.0),
