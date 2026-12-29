@@ -105,6 +105,30 @@ class TestComplete:
 
 
 class TestGenerateGraphWithBackend:
+    def test_non_string_entries_in_the_requested_files_are_dropped(self, no_user_env):
+        backend = FakeBackend([
+            LLMReply('{"requested_files": [7, null, {"path": "x"}, ["y"], "main.py"]}'),
+            LLMReply(_graph_json()),
+        ])
+        result = generate_graph(FIXTURES / "small_project", llm=backend,
+                                include_evidence=False, include_importance=False)
+        assert result.files_analyzed == 1
+        first_line = (FIXTURES / "small_project" / "main.py").read_text().splitlines()[0]
+        assert first_line in backend.calls[1]["user"]
+
+    @pytest.mark.parametrize("structure_only", [True, False])
+    def test_cycle_exactly_at_the_threshold_is_kept(self, no_user_env, structure_only):
+        def cycles(threshold):
+            llm = None if structure_only else FakeBackend([
+                LLMReply('{"requested_files": []}'), LLMReply(_graph_json())])
+            return generate_graph(FIXTURES / "cyclic_project", structure_only=structure_only, llm=llm,
+                                  cycle_threshold=threshold, include_evidence=False,
+                                  include_importance=False).graph.import_cycles
+
+        lowest = min(c.risk_score for c in cycles(0.0))
+        assert lowest > 0
+        assert lowest in [c.risk_score for c in cycles(lowest)]
+
     def test_both_passes_go_through_the_backend_not_http(self, httpx_mock, no_user_env):
         # httpx_mock with no registered responses: any HTTP request fails the test.
         backend = FakeBackend([
