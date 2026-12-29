@@ -374,6 +374,8 @@ def test_original_markers_are_stable():
 @pytest.mark.parametrize(
     "unit",
     [
+        "-eyJaaaaaaaa",
+        "-eyJaaaaaaaa.eyJaaaaaaaa",
         "-----BEGIN PRIVATE KEY-----\n",
         "-----BEGIN PGP PRIVATE KEY BLOCK-----\n",
         "a.",

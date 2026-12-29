@@ -1,16 +1,18 @@
 """A private key in a file over the size cap is hidden in any layout.
 
-The scanner redacts the whole text before cutting it, so the key's END line is
-still there. All through scan_project; the keys are random bytes.
+The scanner hides whole keys before it cuts or skeletonises a file, while the
+key's END line is still there. All through scan_project; keys are random bytes.
 """
 
 import base64
 import random
 import re
+import time
 
 import pytest
 
 from graphlm.limits import MAX_SOURCE_READ
+from graphlm.parser import build_dependency_graph
 from graphlm.scanner import scan_project
 
 BODY = base64.b64encode(random.Random(7).randbytes(48 * 150)).decode()
@@ -97,17 +99,48 @@ def test_oversized_key_is_hidden_in_every_layout(tmp_path, skeleton, cap):
     assert {name: _leaked(text)[:2] for name, text in found.items() if _leaked(text)} == {}
 
 
-def test_key_cut_from_a_long_skeleton_is_hidden(tmp_path):
-    # Every line is a short constant, so the skeleton keeps them all and is itself cut.
-    text = "\n".join(f'K{i} = "{line}"' for i, line in enumerate(KEY)) + "\n"
-    content = _scan(tmp_path, {"k.py": text})["k.py"]
-    assert content.startswith("# [graphlm skeleton:")
-    assert _leaked(content) == []
+JOINED = "".join(KEY[1:-1])
+FILLER = "def f():\n    pass\n" * 300
+# The skeleton keeps the short constants and drops the END line.
+SPLIT_KEYS = {
+    "function.py": f'HEADER = "{RSA[0]}"\nBODY = "{JOINED}"\n\n\ndef pem():\n    return HEADER + BODY + "{RSA[1]}"\n',
+    "method.py": f'class K:\n    HEADER = "{RSA[0]}"\n    BODY = "{JOINED}"\n\n    def pem(self):\n        return "{RSA[1]}"\n',
+    "augmented.py": f'PEM = "{RSA[0]}{N}" {BS}\n    "{JOINED}"\nPEM += "{N}{RSA[1]}"\n',
+    "docstring.py": f'"""{RSA[0]} {KEY[1]}\n' + "\n".join(KEY[2:]) + '\n"""\n',
+    "constants.py": "\n".join(f'K{i} = "{line}"' for i, line in enumerate(KEY)) + "\n",
+}
+
+
+def test_key_split_across_a_python_file_is_hidden_from_its_skeleton(tmp_path):
+    files = {name: text + "\nimport os\n\n\ndef kept():\n    pass\n\n\n" + FILLER for name, text in SPLIT_KEYS.items()}
+    found = _scan(tmp_path, files)
+    assert {name: _leaked(text)[:2] for name, text in found.items() if _leaked(text)} == {}
+    for name, text in found.items():
+        assert text.startswith(f"# [graphlm skeleton: bodies elided; {files[name].count(chr(10)) + 1} source lines]")
+        assert "def kept():" in text
+
+
+def test_import_edges_of_a_file_holding_a_key_come_from_disk(tmp_path):
+    # The import sits between BEGIN and END, so only the original text has it.
+    text = f'HEADER = "{RSA[0]}"\nimport other\nBODY = "{JOINED}{RSA[1]}"\n' + FILLER
+    (tmp_path / "other.py").write_text("x = 1\n")
+    (tmp_path / "k.py").write_text(text)
+    scan = scan_project(tmp_path)
+    edges = build_dependency_graph(scan.file_fragments, project_dir=tmp_path)
+    assert [(e.from_path, e.to_path) for e in edges] == [("k.py", "other.py")]
 
 
 def test_key_inside_the_read_bound_of_a_huge_file_is_hidden(tmp_path):
-    text = "\n".join(KEY) + "\n" + "x = 1\n" * (MAX_SOURCE_READ // 6 + 1)
-    assert _leaked(_scan(tmp_path, {"huge.log": text})["huge.log"]) == []
+    text = LAYOUTS["array.js"] + "\n" + "x = 1\n" * (MAX_SOURCE_READ // 6 + 1)
+    assert _leaked(_scan(tmp_path, {"huge.js": text})["huge.js"]) == []
+
+
+@pytest.mark.parametrize("unit", ["-eyJaaaaaaaa", "-----BEGIN PRIVATE KEY-----\n"], ids=["jwt", "key_header"])
+def test_hostile_megabyte_scans_quickly(tmp_path, unit):
+    (tmp_path / "hostile.txt").write_text(unit * (1_000_000 // len(unit)))
+    start = time.perf_counter()
+    scan_project(tmp_path)
+    assert time.perf_counter() - start < 3.0
 
 
 def test_no_redact_still_sends_the_original_head(tmp_path):
@@ -132,5 +165,5 @@ ORDINARY = {
 @pytest.mark.parametrize("filler", ["", "value = 1\n" * 1000], ids=["small", "oversized"])
 def test_code_mentioning_a_key_header_is_unchanged(tmp_path, filler):
     files = {name: text + filler for name, text in ORDINARY.items()}
-    expected = {name: text.replace(H, HEADER_MARK)[:4000] for name, text in files.items()}
+    expected = {name: text[:4000].replace(H, HEADER_MARK) for name, text in files.items()}
     assert _scan(tmp_path, files, skeleton=False) == expected

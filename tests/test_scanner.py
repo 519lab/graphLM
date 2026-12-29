@@ -903,8 +903,8 @@ class TestSkeletonScan:
         source = (self.SKELETON_PROJECT / "big_module.py").read_text()
         frag = self._big(scan_project(self.SKELETON_PROJECT, skeleton=False))
         assert not frag.content.startswith(self.HEADER)
-        # The head of the redacted text: redaction runs before the cut.
-        assert frag.content == _redact_secrets(source)[:4000]
+        # The head slice, still redacted (the secret sits inside the first 4000).
+        assert frag.content == _redact_secrets(source[:4000])
         assert "def merge_inventories(" not in frag.content  # what the head loses
         # The real line count is captured either way.
         assert frag.line_count == source.count("\n") + 1

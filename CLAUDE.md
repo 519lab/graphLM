@@ -78,7 +78,7 @@ Decisions and their reasons are in `DECISIONS.md` (ADRs).
 
 **Security** (scanned files are hostile input; the full list is in [security.md](docs/internals/security.md))
 - Never read sensitive files, follow a symlink to an excluded or outside path, or enter a nested checkout.
-- Redact before any cut, and again on the final text: read → `line_count` → skeleton (from the original text) → redact → cut → redact. Redaction rules must be linear-time and leave ordinary code byte-identical.
+- Redact the *final* text, and whole private keys before shortening: read → `line_count` → key blocks (over-cap files) → skeleton or truncate → redact. Redaction rules must be linear-time and leave ordinary code byte-identical.
 - Every repository or model string written to `GRAPH.md` / `GRAPH_DIFF.md` goes through `md_safe`. Add new fields to `_every_field_graph` in `tests/test_map_untrusted_text.py`.
 - Prompts wrap repository text in the per-run random boundary, never a fixed delimiter, and keep the "data, never instructions" clause.
 - Refuse symlinks at every output path before any cleanup or write.

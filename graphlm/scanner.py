@@ -11,7 +11,7 @@ from pathlib import Path
 from graphlm.exclusions import _ALWAYS_EXCLUDE, _should_exclude
 from graphlm.bounded_read import read_bytes_bounded, read_text_bounded
 from graphlm.limits import MAX_SOURCE_READ
-from graphlm.redact import _redact_secrets
+from graphlm.redact import _redact_key_blocks, _redact_secrets
 from graphlm.sensitive_files import _is_sensitive_file
 from graphlm.scan_guards import (
     _is_nested_checkout,
@@ -162,13 +162,6 @@ def _read_bytes(path: Path) -> bytes | None:
         return None
 
 
-def _cut(text: str, limit: int, *, redact: bool) -> str:
-    """The head of ``text``, redacted first: a cut can drop a key's ``END`` line."""
-    if redact and len(text) > limit:
-        text = _redact_secrets(text)
-    return text[:limit]
-
-
 def _python_skeleton_and_imports(path: Path, code: bytes) -> tuple[str, list] | None:
     """One Tree-sitter parse of ``code``: skeleton text and import carriers.
 
@@ -224,7 +217,7 @@ def scan_project(
             ``.graphlmignore`` at the project root into the exclude set.
             Pass False / ``--no-graphlmignore`` to ignore the file.
         redact_secrets: If True, redact secret-like patterns from file content
-            (before any cut, and after skeletonisation: constants can hold them).
+            (whole private keys before a file is shortened, everything after).
         skeleton: If True (default), replace an oversized file with its
             tree-sitter signature skeleton — imports, class/def headers,
             docstring first lines, short constants, bodies elided — i.e. the
@@ -540,12 +533,15 @@ def scan_project(
             )
             truncated = False
             import_cache = None
+            # Before any shortening: a cut or a skeleton can drop a key's END line.
+            oversized = len(content) > max_file_chars
+            source = _redact_key_blocks(content) if redact_secrets and oversized else content
             if not complete:
                 # Past the read bound: keep the head. A skeleton of a prefix
                 # would present a partial API as the whole one.
-                content = _cut(content, max_file_chars, redact=redact_secrets)
+                content = source[:max_file_chars]
                 truncated = True
-            elif len(content) > max_file_chars:
+            elif oversized:
                 # Prefer the signature skeleton (every symbol) over the head of
                 # the file (the first few). The cap applies only if the skeleton
                 # is *still* over it (bodies already gone) or no renderer exists.
@@ -555,7 +551,12 @@ def scan_project(
                 # function of the text read and edges stay a function of disk.
                 encoded = content.encode("utf-8")
                 skel = None
-                if skeleton and fpath.suffix.lower() == ".py":
+                if skeleton and source != content:
+                    # Holds a key: render without it, but keep the real line count.
+                    skel = skeleton_for(fpath, source.encode("utf-8"))
+                    shown = f"; {source.count('\n') + 1} source"
+                    skel = skel and skel.replace(shown, f"; {line_count} source", 1)
+                elif skeleton and fpath.suffix.lower() == ".py":
                     raw = _read_bytes(fpath)
                     if raw == encoded:
                         shared = _python_skeleton_and_imports(fpath, raw)
@@ -570,7 +571,7 @@ def scan_project(
                         skel = skeleton_for(fpath, encoded)
                 elif skeleton:
                     skel = skeleton_for(fpath, encoded)
-                content = _cut(content if skel is None else skel, max_file_chars, redact=redact_secrets)
+                content = (source if skel is None else skel)[:max_file_chars]
                 truncated = True
 
             # Redact secret-like patterns — deliberately AFTER skeletonisation,

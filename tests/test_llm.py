@@ -102,6 +102,17 @@ class TestCallLlm:
                 user_prompt="u",
             )
 
+    def test_non_ascii_api_key_is_named_without_printing_it(self):
+        with pytest.raises(GraphLLErrorUnconfigured, match="non-ASCII") as exc_info:
+            call_llm(
+                base_url="http://test.local/v1",
+                api_key="FAKEKEY\N{RIGHT DOUBLE QUOTATION MARK}",
+                model="m",
+                system_prompt="s",
+                user_prompt="u",
+            )
+        assert "FAKEKEY" not in str(exc_info.value)
+
     def test_non_200_response_raises(self, httpx_mock):
         httpx_mock.add_response(status_code=404, json=MOCK_ERROR_BODY)
         with pytest.raises(GraphLLErrorResponse) as exc_info:

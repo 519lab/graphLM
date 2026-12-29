@@ -33,17 +33,16 @@ def _fixture_dirs() -> list[Path]:
 def _legacy_text(
     path: Path, *, max_file_chars: int, skeleton_on: bool, redact: bool
 ) -> tuple[str, int]:
-    """The unshared read: text, skeleton if oversized, redaction, then the cut."""
+    """The pre-change read: text, then skeleton-or-head, then redaction."""
     content = path.read_text(encoding="utf-8", errors="replace")
     line_count = content.count("\n") + 1
-    oversized = len(content) > max_file_chars
-    if oversized:
+    if len(content) > max_file_chars:
         skel = skeleton_for(path, content.encode("utf-8")) if skeleton_on else None
         content = skel if skel is not None else content
+        if len(content) > max_file_chars:
+            content = content[:max_file_chars]
     if redact:
         content = _redact_secrets(content)
-    if oversized:
-        content = content[:max_file_chars]
     return content, line_count
 
 

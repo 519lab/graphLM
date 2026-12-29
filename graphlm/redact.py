@@ -1,8 +1,9 @@
 """Content redaction for scanned files: secret-like values become markers.
 
-``scan_project`` runs :func:`_redact_secrets` over a file's whole text before
-cutting it to size, and over every fragment's final text (after
-skeletonisation), before anything reaches the model.
+``scan_project`` runs :func:`_redact_secrets` over every fragment's final
+text (after skeletonisation/truncation) before anything reaches the model, and
+:func:`_redact_key_blocks` over an oversized file before that shortening,
+which can drop a key's ``END`` line.
 Which files are never read at all lives in :mod:`graphlm.sensitive_files`.
 """
 
@@ -91,6 +92,26 @@ _NOT_CODE_VALUE = (
 )
 _TRIPLE_QUOTE = '(\"\"\"|' + "''')"
 
+# Whole PEM / PGP private-key block (headers + body). The body may not
+# contain another BEGIN: without that, many BEGIN lines and no END made
+# the lazy scan quadratic (1 MB took minutes).
+_KEY_BLOCKS = (
+    (
+        r"-----BEGIN (?:ENCRYPTED |RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"
+        r"(?:(?!-----BEGIN )[\s\S])*?"
+        r"-----END (?:ENCRYPTED |RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----",
+        r"[REDACTED:PRIVATE_KEY]",
+        0,
+    ),
+    (
+        r"-----BEGIN PGP PRIVATE KEY BLOCK-----"
+        r"(?:(?!-----BEGIN )[\s\S])*?"
+        r"-----END PGP PRIVATE KEY BLOCK-----",
+        r"[REDACTED:PRIVATE_KEY]",
+        0,
+    ),
+)
+
 # (pattern, replacement), applied in order. The original rules keep their
 # markers and relative order; the added ones close gaps a review found. Every
 # pattern is linear in the input: name matches anchor at the start of an
@@ -129,7 +150,8 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"|pypi-AgE[A-Za-z0-9_\-]{50,}"
             r"|npm_[A-Za-z0-9]{36}"
             r"|SG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}"
-            r"|eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})",
+            # Stops at the next `-eyJ`: rescanning a run from each was quadratic.
+            r"|eyJ(?:(?!\beyJ[A-Za-z0-9_\-]{8})[A-Za-z0-9_\-]){8,}+\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})",
             r"[REDACTED:TOKEN]",
             0,
         ),
@@ -139,23 +161,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             r"\1[REDACTED:WEBHOOK]",
             0,
         ),
-        # Whole PEM / PGP private-key block (headers + body). The body may not
-        # contain another BEGIN: without that, many BEGIN lines and no END made
-        # the lazy scan quadratic (1 MB took minutes).
-        (
-            r"-----BEGIN (?:ENCRYPTED |RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"
-            r"(?:(?!-----BEGIN )[\s\S])*?"
-            r"-----END (?:ENCRYPTED |RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----",
-            r"[REDACTED:PRIVATE_KEY]",
-            0,
-        ),
-        (
-            r"-----BEGIN PGP PRIVATE KEY BLOCK-----"
-            r"(?:(?!-----BEGIN )[\s\S])*?"
-            r"-----END PGP PRIVATE KEY BLOCK-----",
-            r"[REDACTED:PRIVATE_KEY]",
-            0,
-        ),
+        *_KEY_BLOCKS,
         # Leftover header lines if the block was truncated.
         (
             r"(-----BEGIN (?:(?:ENCRYPTED |RSA |EC |DSA |OPENSSH )?PRIVATE KEY|PGP PRIVATE KEY BLOCK)-----)",
@@ -332,6 +338,16 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         ),
     )
 )
+
+
+_KEY_BLOCK_RULES = tuple((re.compile(pattern, flags), repl) for pattern, repl, flags in _KEY_BLOCKS)
+
+
+def _redact_key_blocks(content: str) -> str:
+    """Replace whole private keys only: cheap enough to run on a full file."""
+    for pattern, repl in _KEY_BLOCK_RULES:
+        content = pattern.sub(repl, content)
+    return content
 
 
 def _redact_secrets(content: str) -> str:

@@ -352,6 +352,11 @@ def call_llm(
 
     if not base_url or not api_key:
         raise GraphLLErrorUnconfigured("base_url and api_key are required")
+    if not api_key.isascii():
+        raise GraphLLErrorUnconfigured(
+            "The API key contains a non-ASCII character, such as a curly quote. "
+            "Copy the key again."
+        )
 
     if timeout is None:
         timeout = _DEFAULT_TIMEOUT
