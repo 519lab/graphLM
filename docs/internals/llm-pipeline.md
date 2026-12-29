@@ -9,6 +9,7 @@ The *analysis* pipeline lives in `graphlm/__init__.py::generate_graph()` — rea
 
 **Embedding seams (ADR-017).**
 - **`llm=`:** `generate_graph(llm=...)` routes both passes through a host `backend.LLMBackend` instead of `call_llm`. The local `_ask` closure picks the transport.
+- **Transport failures:** `call_llm` raises `GraphLLErrorTransport`, never a raw httpx exception. Timeouts, other `httpx.RequestError`s and `OSError` are retried; a bad base URL or malformed request is not. Never put `LocalProtocolError` text in a message or traceback: it quotes the `Authorization` header.
 - **One parse path:** both transports parse through `llm.parse_reply`. Keep it the only parse path.
 - **`structure_only=True`:** returns `structure.structure_graph` (tree + AST edges + cycles, no LLM, no settings, no `.env`) and writes when `output_dir` is set. `--dry-run` reuses the same builder, plus its stats note.
 - **No endpoint settings:** with `llm=`, `structure_only` or `dry_run`, `settings` is `None`.

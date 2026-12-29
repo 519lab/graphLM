@@ -7,6 +7,17 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-29
+
+### Fixed
+- **Private keys in files over the size cap are now redacted.** A large file was shortened to `--max-file-chars`, or to a Python skeleton, before secrets were removed. That could drop a key's `END` line and leave most of the key in the text sent to the model. Whole keys are now removed from the full text first, whether the key lines are quoted, commented, escaped or split across strings. Known limits: a key that runs past the 4 MB read limit or has no `END` line is hidden only where its lines directly follow the `BEGIN` line, and a `BEGIN` line that is itself split across strings is not recognised. In a large file that mentions both a `BEGIN` and an `END` header, everything between them is now replaced, as it already was in small files.
+- **A crafted file can no longer stall redaction.** The rule for JSON web tokens took time proportional to the square of its input when `--max-file-chars` was raised.
+- **Connection problems end with a clear message instead of a traceback.** A base URL without `http://`, or with an invalid host or port, now fails at once and names `GRAPHLM_BASE_URL`. Dropped writes, proxy failures and corrupt responses are retried like other connection errors. An API key with a stray newline or a non-ASCII character is reported without printing the key.
+- **Module importance scoring now sees a package's real import degree.** A module that names a directory was described to the scorer as having no imports, which could understate its role. It is now credited with its members' imports, matching the degree shown in the map.
+
+### Dependencies
+- Bump the minor-and-patch group with 3 updates (21cc7fd)
+
 ## [0.7.6] - 2026-12-24
 
 ### Dependencies

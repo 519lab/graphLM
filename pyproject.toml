@@ -67,7 +67,7 @@ cpp = [
 go = ["tree-sitter-go>=0.23,<0.26"]
 # PHP Tree-sitter grammar. Resolver in `graphlm/parsers/php.py`.
 # language_php() (not language()) — the wheel also ships php_only.
-php = ["tree-sitter-php>=0.23,<0.26"]
+php = ["tree-sitter-php>=0.23,<0.27"]
 # TypeSafe/Jev SDK for prose evidence-scoring (a downstream-trust weight on the
 # LLM's summaries). Opt-in — it talks to a commercial third-party API and needs
 # a TYPESAFE_API_KEY, so it is never a base dependency. Offered by the first-run
