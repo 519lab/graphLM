@@ -317,6 +317,18 @@ class TestScoreImportance:
         import inspect
         assert "redact_secrets" not in inspect.signature(evidence.score_importance).parameters
 
+    def test_directory_module_is_sent_its_members_degree(self):
+        sent = []
+
+        class _Recorder(_FakeScoreClient):
+            def system_one(self, *, state, questions, timeout=None):  # noqa: ANN001
+                sent.extend(q.instructions["IMPORT_DEGREE"] for q in questions.values())
+                return super().system_one(state=state, questions=questions, timeout=timeout)
+
+        edges = [_edge(f"m{i}.py", "pkg/core.py") for i in range(9)]
+        evidence.score_importance([_mod("pkg"), _mod("m0.py")], edges, api_key="k", client=_Recorder())
+        assert sent == [9, 1]
+
     def test_batches_at_15(self):
         mods = [_mod(f"m{i}.py") for i in range(32)]
         fc = _FakeScoreClient()

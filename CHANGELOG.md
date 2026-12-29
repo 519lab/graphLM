@@ -7,6 +7,11 @@ and this project adheres to Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- **Private keys cut off mid-file are now redacted in every common layout.** When a file was truncated before a key's `END` line, the key body was hidden only if it followed the `BEGIN` line directly. PGP keys, passphrase-encrypted PEM keys (`Proc-Type` / `DEK-Info` headers), keys indented in YAML and keys stored as one `\n`-escaped JSON string (cloud service-account files) kept their body in the text sent to the model.
+- **Connection problems end with a clear message instead of a traceback.** A base URL without `http://` or with a bad port now fails at once and names `GRAPHLM_BASE_URL`. Dropped writes, proxy failures and corrupt responses are retried like other connection errors. An API key with a stray newline is reported without printing the key.
+- **Module importance scoring now sees a package's real import degree.** A module that names a directory was described to the scorer as having no imports, which could understate its role. It is now credited with its members' imports, matching the degree shown in the map.
+
 ## [0.7.6] - 2026-12-24
 
 ### Dependencies
