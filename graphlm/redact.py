@@ -88,9 +88,28 @@ _NOT_CODE_VALUE = (
     r"(?![^\s\"',}]*[\[\]()])"
     r"(?![^\s\"',}]+[ \t]+(?:if|else|and|or|for|in|is)\b)"  # an expression
 )
-# A line break inside a key: real (with any indentation, as in YAML), or the
-# escaped `\n` of a JSON / source string.
-_KEY_NEWLINE = r"(?:[ \t]*+\r?\n[ \t]*+|(?:\\r)?\\n)"
+# A truncated private key's body, in whatever layout holds it (YAML, JSON,
+# comments, concatenated strings, arrays, one line). `_KEY_GAP` is the noise
+# between two base64 runs; it stops at a marker so a scan never crosses into
+# the next key (quadratic).
+_KEY_BREAK = r"\\[nrt]"
+_KEY_NEWLINE = r"(?:[ \t]*+(?:\r?\n|" + _KEY_BREAK + r")[ \t]*+)++"
+_KEY_GAP = r"(?:" + _KEY_BREAK + r"|(?!\[REDACTED)[^A-Za-z0-9])++"
+_KEY_ARMOR_HEADER = (
+    _KEY_GAP + r"[A-Za-z][A-Za-z0-9\-]*+:"
+    r"(?:(?!" + _KEY_BREAK + r"|\[REDACTED|[ \t,][A-Za-z0-9+/=]{32})[^\r\n])*+"
+)
+
+
+def _key_run(min_after_gap: int) -> str:
+    """A base64 run: 16+ characters on its own line. After any other gap it
+    needs a digit and ``min_after_gap`` characters, so code identifiers stay."""
+    return (
+        r"(?:" + _KEY_NEWLINE + r"[A-Za-z0-9+/=]{16,}+"
+        r"|" + _KEY_GAP + r"(?=[A-Za-z+/=]*+\d)[A-Za-z0-9+/=]{" + str(min_after_gap) + r",}+)"
+    )
+
+
 _TRIPLE_QUOTE = '(\"\"\"|' + "''')"
 
 # (pattern, replacement), applied in order. The original rules keep their
@@ -170,12 +189,10 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
             0,
         ),
         # Truncated scan slice: BEGIN redacted, END gone, base64 body remains,
-        # possibly after armor headers (`Version:`, `DEK-Info:`) and blank lines.
+        # possibly after armor headers (`Version:`, `DEK-Info:`).
         (
-            r"\[REDACTED:PRIVATE_KEY_HEADER\][ \t]*+"
-            r"(?:" + _KEY_NEWLINE + r"[A-Za-z][A-Za-z0-9\-]*+:(?:(?!\\r?\\?n)[^\r\n])*+)*+"
-            r"(?:" + _KEY_NEWLINE + r"(?=" + _KEY_NEWLINE + r"))*+"
-            r"(?:" + _KEY_NEWLINE + r"[A-Za-z0-9+/=]{16,}+[ \t]*+)++",
+            r"\[REDACTED:PRIVATE_KEY_HEADER\](?:" + _KEY_ARMOR_HEADER + r")*+"
+            + _key_run(32) + _key_run(16) + r"*+",
             r"[REDACTED:PRIVATE_KEY_HEADER]\n[REDACTED:PRIVATE_KEY_BODY]",
             0,
         ),

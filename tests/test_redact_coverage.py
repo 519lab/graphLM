@@ -204,6 +204,20 @@ MEMBERS = {
         + [f'{n}=\\"correcthorse\\"' for n in ("password", "passwd", "pwd")]
         + ["passwd=\\'correcthorse\\'"],
     ),
+    # A dotted value looks like a class path to every rule but the plain one.
+    "go_walrus_passwords": (
+        "[REDACTED:PASSWORD]", "horse",
+        ['password := "correct.horse.battery"', "password := 'correct.horse.battery'",
+         'password := \\"correct horse\\"'],
+    ),
+    "passwords_holding_an_escaped_quote": (
+        "[REDACTED:PASSWORD]", "horse",
+        [f'{n} = "correct \\" horse"' for n in ("password", "db_pass")],
+    ),
+    "template_literal_passwords": (
+        "[REDACTED:PASSWORD]", "correct horse",
+        [f"const {n} = `correct horse`;" for n in ("password", "passwd", "dbPassword", "db_pass")],
+    ),
     # Only the plain rule lets a quoted value span lines.
     "multiline_quoted_passwords": (
         "[REDACTED:PASSWORD]", "horse",
@@ -240,7 +254,8 @@ MEMBERS = {
     ),
     "yaml_block_indicators": (
         "[REDACTED:SECRET]", "correct horse",
-        [f"db_password: {i}\n  correct horse\n" for i in ("|", ">", "|-", ">+", "|2", "!!str |")],
+        [f"db_password: {i}\n  correct horse\n" for i in ("|", ">", "|-", ">+", "|2", "!!str |")]
+        + ["db_password: |\n  correct horse"],  # cut off before the newline
     ),
 }
 
@@ -250,6 +265,44 @@ def test_every_member_is_redacted_with_its_marker(family):
     marker, secret, texts = MEMBERS[family]
     out = {text: _redact_secrets(text) for text in texts}
     assert {t: o for t, o in out.items() if secret in o or marker not in o} == {}
+
+
+# Rules with a length bound must still hide a value of a realistic long size.
+@pytest.mark.parametrize("text", [
+    pytest.param('password = """' + "correct\n" * 500 + 'horse"""', id="triple_quoted_4096"),
+    pytest.param("dbPassword = `" + "correct " * 60 + "horse`", id="template_password_512"),
+    pytest.param("appToken = `" + "Zx9k" * 120 + "horse`", id="template_secret_512"),
+    pytest.param("postgres://app:" + "Pw0/" * 120 + "horse@db/app", id="connection_string_512"),
+])
+def test_long_values_are_redacted(text):
+    assert "horse" not in _redact_secrets(text)
+
+
+# Names and schemes match in any case: one text per case-insensitive rule.
+OTHER_CASE = [
+    pytest.param(f"API_KEY={LETTERS[:24]}", LETTERS[:24], id="api_key"),
+    pytest.param(f"HTTPS://HOOKS.SLACK.COM/SERVICES/1/{V}", V, id="webhook"),
+    pytest.param('DB_PASSWORD = """correct\nhorse"""', "horse", id="triple_quoted"),
+    pytest.param('DB_PASSWORD = """correct horse', "horse", id="unterminated_triple"),
+    pytest.param('PASSWORD := "correct.horse.battery"', "horse", id="double_quoted"),
+    pytest.param("PASSWORD := 'correct.horse.battery'", "horse", id="single_quoted"),
+    pytest.param('PASSWORD=\\"correct horse\\"', "horse", id="escaped_quotes"),
+    pytest.param("PASSWORD: correcthorse", "horse", id="unquoted_password"),
+    pytest.param(f"authorization: bearer {V}{V}", V, id="bearer"),
+    pytest.param(f"authorization: token {V}{V}", V, id="token_header"),
+    pytest.param("authorization: basic dXNlcjpQdzByZFZhbHVl", "dXNlcjpQ", id="basic"),
+    pytest.param(f"//npm.example.test/:_AUTHTOKEN={V}", V, id="npm"),
+    pytest.param(f"MACHINE x LOGIN u PASSWORD {V}", V, id="netrc"),
+    pytest.param("DB_PASSWORD: |\n  correct horse\n", "horse", id="yaml_block"),
+    pytest.param('DB_PASS = "correct horse"', "horse", id="password_family"),
+    pytest.param(f"APP_TOKEN: {V}", V, id="unquoted_secret"),
+    pytest.param(f"X_KEY_X = {LETTERS}", LETTERS, id="long_value"),
+]
+
+
+@pytest.mark.parametrize("text,secret", OTHER_CASE)
+def test_names_match_in_any_case(text, secret):
+    assert secret not in _redact_secrets(text)
 
 
 PGP_BEGIN = "-----BEGIN PGP PRIVATE KEY BLOCK-----"
@@ -269,6 +322,16 @@ ENCRYPTED_RSA = [RSA_BEGIN, "Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,00"
         pytest.param('{"k": "' + "\\n".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="json_escaped"),
         pytest.param('{"k": "' + "\\r\\n".join(ENCRYPTED_RSA), id="json_escaped_encrypted_crlf"),
         pytest.param("\n".join([RSA_BEGIN + " ", KEY_BODY + " ", KEY_BODY]), id="trailing_spaces"),
+        pytest.param("\n# ".join(["# " + RSA_BEGIN, KEY_BODY, KEY_BODY]), id="commented_out"),
+        pytest.param("\n// ".join("// " + x if i == 0 else x for i, x in enumerate(ENCRYPTED_RSA)), id="commented_encrypted"),
+        pytest.param(f'k = ("{RSA_BEGIN}\\n"\n     "{KEY_BODY}\\n"\n     "{KEY_BODY}', id="concatenated_strings"),
+        pytest.param('"' + '\\n" +\n  "'.join(ENCRYPTED_RSA), id="concatenated_encrypted"),
+        pytest.param(f'["{RSA_BEGIN}",\n "{KEY_BODY}",\n "{KEY_BODY}', id="array_of_lines"),
+        pytest.param("\n".join([RSA_BEGIN, KEY_BODY, "", KEY_BODY]), id="blank_line_inside_the_body"),
+        pytest.param(" ".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="joined_on_one_line"),
+        pytest.param(" ".join(ENCRYPTED_RSA), id="encrypted_on_one_line"),
+        pytest.param("%0A".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="url_encoded"),
+        pytest.param("\\\\n".join([RSA_BEGIN, KEY_BODY, KEY_BODY]), id="double_escaped"),
     ],
 )
 def test_truncated_key_body_is_redacted(text):
@@ -277,8 +340,14 @@ def test_truncated_key_body_is_redacted(text):
     assert "[REDACTED:PRIVATE_KEY_BODY]" in out
 
 
-def test_text_after_a_bare_key_header_is_kept():
-    after = "\n\nkind: Secret\nname: demo\n\nThe header above is only an example.\n"
+@pytest.mark.parametrize("after", [
+    "\n\nkind: Secret\nname: demo\n\nThe header above is only an example.\n",
+    '"):\n    internationalizationHelper(text)\n',
+    '"):\n    raiseUnsupportedPrivateKeyFormatException(text)\n',
+    '"\nPEM_FOOTER = None\n\ndef loadPrivateKeyFromDiskOrVault2(path): ...\n',
+    '", secondHeaderConstantName2]\n',
+])
+def test_text_after_a_bare_key_header_is_kept(after):
     assert _redact_secrets(RSA_BEGIN + after) == "[REDACTED:PRIVATE_KEY_HEADER]" + after
 
 
@@ -293,7 +362,8 @@ EXEMPT = {
         "Name", "Path", "Url", "Uri", "Id", "Arn", "File", "Type", "Length")],
     "references": [f'password_prod = "{ref}"' for ref in (
         "vault://kv/db", "${VAULT_PW}", "{{ vault_pw }}", "%(vault_pw)s", "/run/pw", "./pw", "../pw", "~/pw",
-        "arn:aws:x", "C:\\pw", "app.auth.Hasher")],
+        "arn:aws:x", "C:\\pw", "app.auth.Hasher")]
+    + [f"password = {q}{path}{q}" for q in "\"'" for path in ("/run/pw", "~/pw")],
     "literal_values": [f"password = {v}" for v in ("none", "null", "false", "true")],
     "code_starts": [f"password {v}" for v in (
         "== other", ":: Text", "= !flag", ": |", ": >", "= &buf", "= *ptr", "= {a: 1}", "= \\", "= $other",
@@ -318,9 +388,10 @@ def test_every_exempt_form_is_untouched(family):
     [
         ('password = """Zx9kQ2mP7vL4"""', 'password = """[REDACTED:PASSWORD]"""'),
         ("password = \'\'\'Zx9kQ2mP7vL4\'\'\'", "password = \'\'\'[REDACTED:PASSWORD]\'\'\'"),
+        ('password = b"Zx9kQ2mP7vL4"', 'password = b"[REDACTED:PASSWORD]"'),
     ],
 )
-def test_triple_quotes_keep_their_shape(text, expected):
+def test_quotes_and_prefix_keep_their_shape(text, expected):
     assert _redact_secrets(text) == expected
 
 
@@ -349,6 +420,9 @@ def test_original_markers_are_stable():
 @pytest.mark.parametrize(
     "unit",
     [
+        "-----BEGIN PRIVATE KEY-----" + "\\" * 2000,
+        "-----BEGIN PRIVATE KEY----- a: ",
+        "-----BEGIN PRIVATE KEY-----" + "\nab: c" * 60000,
         "-----BEGIN PRIVATE KEY-----" + "\n" * 2000,
         "-----BEGIN PRIVATE KEY-----" + "\n \t " * 1000,
         "-----BEGIN PRIVATE KEY-----" + " " * 5000,
@@ -415,7 +489,10 @@ NEVER_READ_MEMBERS = {
     "histories": [".bash_history", ".history", ".histfile", ".zhistory"],
     "backup_forms": [
         ".npmrc.bak", ".npmrc-orig", ".npmrc~", "#.npmrc#", "app.jks.bak", "app.jks.old", "app.jks~",
-        "app.jks-orig", "#app.jks#", "app.env~", "#id_ecdsa_sk#", "#id_ed25519_sk#"],
+        "app.jks-orig", "#app.jks#", "app.env~", "#id_ecdsa_sk#", "#id_ed25519_sk#",
+        "#.yarnrc.yml#", ".jks.bak", ".jks.old"],
+    "upper_case_names": [
+        "SERVER.KEY", "ENV.LOCAL", "ID_RSA.BAK", ".ENV.QA", ".Kube/config", "SERVER.KEY.txt", "server.key.2024.txt"],
 }
 STILL_READ_MEMBERS = {
     "source_files_named_like_secrets": [f"token{e}" for e in (
